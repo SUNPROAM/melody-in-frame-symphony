@@ -12,10 +12,11 @@ Melody (verified against the public SYMPHONY recipe):
   note i = SCALE[hash[i] % 10]; 0.5 beat if hash[8+i] even else 1 beat.
   => D5, D5, D4, G5, E5, D5, G4, G5 ; beats 1, 1/2, 1, 1/2, 1, 1/2, 1, 1
 
-Melody No: the wallet is NOT registered for Prelude yet
-(PreludeRegistry on BSC, count 759, isRegistered = false), so there is
-no Pass number yet. The image says so honestly ("Melody No. -") and
-never invents a number.
+Melody No: #763. The wallet registered for Prelude on 2026-11-30:
+PreludeRegistry on BSC, tx
+0x786297932b10122a64ad7c9776492609c4010a13396c02299119b29f40ec2475,
+block 136576096, tokenId 763, ownerOf(763) = this wallet.
+The image shows "Melody No. 763" and never invents a number.
 
 Stdlib only. Deterministic: no time, no randomness, no network.
 """
@@ -192,9 +193,9 @@ def render():
     c.text_center(W // 2, 140, "YOUR MELODY", 3, GOLD)
     c.hline(212, W - 213, 192, GOLD, 3)
 
-    # Melody number block (honest: not registered yet, no number exists).
-    c.text_center(W // 2, 224, "MELODY NO. -", 5, INK)
-    c.text_center(W // 2, 292, "ASSIGNED WHEN REGISTERED FOR PRELUDE", 2, GREY)
+    # Melody number block (registered Prelude Pass #763).
+    c.text_center(W // 2, 224, "MELODY NO. 763", 5, INK)
+    c.text_center(W // 2, 292, "REGISTERED - PRELUDE PASS #763", 2, GREY)
 
     # Staff: 5 lines, bottom line = E4. Line spacing 22 px.
     staff_x0, staff_x1 = 110, W - 110

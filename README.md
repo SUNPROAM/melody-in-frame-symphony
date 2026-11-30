@@ -33,7 +33,7 @@ Total: 6.5 beats. In the image, 1-beat notes are filled heads and 1/2-beat notes
 
 ## Melody No.
 
-The wallet has **not registered for Prelude yet** (checked on-chain against PreludeRegistry `0xeA2FC84d8B87cB8CbCd27bda65761625BB7dB678`: 759 registrations, `isRegistered` = false, no Pass held), so no Prelude Pass number exists yet. The image shows "Melody No. —" with the caption "Assigned when registered for Prelude" — no number is invented. Once the wallet registers, the Pass number can be filled in and the entry re-rendered.
+The wallet **registered for Prelude on 2026-11-30** (PreludeRegistry `0xeA2FC84d8B87cB8CbCd27bda65761625BB7dB678` on BSC): tx `0x786297932b10122a64ad7c9776492609c4010a13396c02299119b29f40ec2475`, block 136576096, tokenId **763**, `ownerOf(763)` = this wallet. **Melody No. #763.** The image shows "Melody No. 763".
 
 ---
 
