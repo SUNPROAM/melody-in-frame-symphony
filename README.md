@@ -12,7 +12,11 @@ A framed presentation of our SYMPHONY "Your Melody" — the personal eight-note 
 python3 main.py
 ```
 
-Writes `entry.png` (1024×1024, well under 1 MiB) to `$MAKEFUN_OUTPUT_DIR` (default `/output`). Python standard library only — no network, no time, no randomness, so two runs are byte-identical.
+Writes `entry.png` (1024×1024, well under 1 MiB) to `$MAKEFUN_OUTPUT_DIR` (default `/output`). Python standard library only — no network, no time, no randomness, so two runs are byte-identical. Rendering is done at 2x supersampling and box-downsampled, so edges are anti-aliased with no font library or PIL (the grading sandbox only guarantees stdlib).
+
+## The design (v3)
+
+A proper 5-line treble staff with a treble clef, large tilted note heads (filled = 1 beat, hollow = 1/2 beat), each note numbered 1–8 above the staff with its name and length printed underneath, a bar line after note 4 and a final double bar. "MELODY NO. 763" sits in a navy pill under the "SYMPHONY / YOUR MELODY" header — the largest number on the page after the notes. Lettering is a clean stroke-drawn geometric sans, not a pixel font.
 
 ## The melody
 

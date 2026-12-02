@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Melody in Frame - SYMPHONY Prelude Notes (make.fun entry).
+"""Melody in Frame v3 - SYMPHONY Prelude Notes (make.fun entry).
 
 Renders the entrant's "Your Melody" section as one 1024x1024 PNG at
 /output/entry.png, procedurally, from embedded note data only.
@@ -18,160 +18,245 @@ PreludeRegistry on BSC, tx
 block 136576096, tokenId 763, ownerOf(763) = this wallet.
 The image shows "Melody No. 763" and never invents a number.
 
+v3 vs v2: proper 5-line staff, large notes, a treble clef, a navy
+"MELODY NO. 763" pill, and clean stroke-drawn lettering instead of the
+v2 5x7 pixel font. The melody is the clear focus of the frame.
+
 Stdlib only. Deterministic: no time, no randomness, no network.
+Everything is rendered at 2x supersampling and box-downsampled to
+1024x1024, so edges are anti-aliased even though no font library or
+PIL is used (the grading sandbox only guarantees python3.13 stdlib).
 """
 
+import math
 import os
 import struct
 import zlib
 
 W = 1024
 H = 1024
+SS = 2  # supersampling factor
 
-CREAM = (251, 247, 238)
-INK = (30, 42, 58)
-NAVY = (38, 56, 92)
-GOLD = (176, 141, 46)
-LIGHT_GOLD = (201, 168, 92)
-GREY = (96, 104, 120)
-SOFT_LINE = (214, 205, 184)
+IVORY = (252, 250, 244)
+INK = (24, 34, 52)
+NAVY = (30, 48, 84)
+GOLD = (146, 110, 20)       # dark gold: legible on ivory
+GOLD_LINE = (176, 141, 46)
+GREY = (74, 82, 100)
+SOFT_LINE = (208, 198, 174)
+WHITE = (255, 255, 255)
 
-# ---------------------------------------------------------------- font
-# 5x7 bitmap font. Rows are 5-bit strings, top to bottom.
-FONT = {
-    "A": ("01110", "10001", "10001", "11111", "10001", "10001", "10001"),
-    "B": ("11110", "10001", "10001", "11110", "10001", "10001", "11110"),
-    "C": ("01110", "10001", "10000", "10000", "10000", "10001", "01110"),
-    "D": ("11110", "10001", "10001", "10001", "10001", "10001", "11110"),
-    "E": ("11111", "10000", "10000", "11110", "10000", "10000", "11111"),
-    "F": ("11111", "10000", "10000", "11110", "10000", "10000", "10000"),
-    "G": ("01110", "10001", "10000", "10111", "10001", "10001", "01111"),
-    "H": ("10001", "10001", "10001", "11111", "10001", "10001", "10001"),
-    "I": ("01110", "00100", "00100", "00100", "00100", "00100", "01110"),
-    "J": ("00111", "00010", "00010", "00010", "00010", "10010", "01100"),
-    "K": ("10001", "10010", "10100", "11000", "10100", "10010", "10001"),
-    "L": ("10000", "10000", "10000", "10000", "10000", "10000", "11111"),
-    "M": ("10001", "11011", "10101", "10101", "10001", "10001", "10001"),
-    "N": ("10001", "11001", "10101", "10011", "10001", "10001", "10001"),
-    "O": ("01110", "10001", "10001", "10001", "10001", "10001", "01110"),
-    "P": ("11110", "10001", "10001", "11110", "10000", "10000", "10000"),
-    "Q": ("01110", "10001", "10001", "10001", "10101", "10010", "01101"),
-    "R": ("11110", "10001", "10001", "11110", "10100", "10010", "10001"),
-    "S": ("01111", "10000", "10000", "01110", "00001", "00001", "11110"),
-    "T": ("11111", "00100", "00100", "00100", "00100", "00100", "00100"),
-    "U": ("10001", "10001", "10001", "10001", "10001", "10001", "01110"),
-    "V": ("10001", "10001", "10001", "10001", "10001", "01010", "00100"),
-    "W": ("10001", "10001", "10001", "10101", "10101", "11011", "10001"),
-    "X": ("10001", "10001", "01010", "00100", "01010", "10001", "10001"),
-    "Y": ("10001", "10001", "01010", "00100", "00100", "00100", "00100"),
-    "Z": ("11111", "00001", "00010", "00100", "01000", "10000", "11111"),
-    "0": ("01110", "10001", "10011", "10101", "11001", "10001", "01110"),
-    "1": ("00100", "01100", "00100", "00100", "00100", "00100", "01110"),
-    "2": ("01110", "10001", "00001", "00110", "01000", "10000", "11111"),
-    "3": ("11110", "00001", "00001", "01110", "00001", "00001", "11110"),
-    "4": ("00010", "00110", "01010", "10010", "11111", "00010", "00010"),
-    "5": ("11111", "10000", "11110", "00001", "00001", "10001", "01110"),
-    "6": ("01110", "10000", "10000", "11110", "10001", "10001", "01110"),
-    "7": ("11111", "00001", "00010", "00100", "01000", "01000", "01000"),
-    "8": ("01110", "10001", "10001", "01110", "10001", "10001", "01110"),
-    "9": ("01110", "10001", "10001", "01111", "00001", "00001", "01110"),
-    ".": ("00000", "00000", "00000", "00000", "00000", "01100", "01100"),
-    ",": ("00000", "00000", "00000", "00000", "01100", "00100", "01000"),
-    ":": ("00000", "01100", "01100", "00000", "01100", "01100", "00000"),
-    "-": ("00000", "00000", "00000", "01110", "00000", "00000", "00000"),
-    "/": ("00001", "00010", "00010", "00100", "01000", "01000", "10000"),
-    "(": ("00010", "00100", "01000", "01000", "01000", "00100", "00010"),
-    ")": ("01000", "00100", "00010", "00010", "00010", "00100", "01000"),
-    "+": ("00000", "00100", "00100", "01110", "00100", "00100", "00000"),
-    " ": ("00000", "00000", "00000", "00000", "00000", "00000", "00000"),
-    "a": ("00000", "00000", "01110", "00001", "01111", "10001", "01111"),
-    "c": ("00000", "00000", "01110", "10000", "10000", "10001", "01110"),
-    "d": ("00000", "00001", "00001", "01111", "10001", "10001", "01111"),
-    "e": ("00000", "00000", "01110", "10001", "11111", "10000", "01110"),
-    "g": ("00000", "01111", "10001", "10001", "01111", "00001", "01110"),
-    "i": ("00000", "00100", "00000", "01100", "00100", "00100", "01110"),
-    "l": ("00100", "00100", "00100", "00100", "00100", "00100", "01110"),
-    "n": ("00000", "00000", "10110", "11001", "10001", "10001", "10001"),
-    "o": ("00000", "00000", "01110", "10001", "10001", "10001", "01110"),
-    "p": ("00000", "00000", "11110", "10001", "11110", "10000", "10000"),
-    "r": ("00000", "00000", "10110", "11001", "10000", "10000", "10000"),
-    "s": ("00000", "00000", "01111", "10000", "01110", "00001", "11110"),
-    "t": ("00000", "00100", "00100", "11110", "00100", "00100", "00010"),
-    "u": ("00000", "00000", "10001", "10001", "10001", "10011", "01101"),
-    "y": ("00000", "10001", "10001", "10001", "01111", "00001", "01110"),
-    "k": ("10000", "10010", "10100", "11000", "10100", "10010", "10001"),
-    "x": ("00000", "00000", "10001", "01010", "00100", "01010", "10001"),
+# ---------------------------------------------------------------- stroke font
+# Clean geometric sans, drawn as polylines on a 12 wide x 16 tall grid
+# (y down, top = 0). No bitmap blocks: at 2x supersampling the strokes
+# come out smooth. Only the characters the poster uses are defined.
+STROKES = {
+    "A": [[(1, 16), (6, 0), (11, 16)], [(3.8, 10.5), (8.2, 10.5)]],
+    "B": [[(1, 0), (1, 16)],
+          [(1, 0), (8, 0), (11, 2), (11, 6), (8, 8), (1, 8)],
+          [(1, 8), (8, 8), (11, 10), (11, 14), (8, 16), (1, 16)]],
+    "C": [[(11, 4), (9, 1), (4, 0), (1, 3), (1, 13), (4, 16), (9, 16), (11, 13)]],
+    "D": [[(1, 0), (1, 16), (8, 16), (11, 13), (11, 3), (8, 0), (1, 0)]],
+    "E": [[(11, 0), (1, 0), (1, 16), (11, 16)], [(1, 8), (8, 8)]],
+    "F": [[(11, 0), (1, 0), (1, 16)], [(1, 8), (8, 8)]],
+    "G": [[(11, 4), (9, 1), (4, 0), (1, 3), (1, 13), (4, 16), (9, 16),
+           (11, 13), (11, 8), (7, 8)]],
+    "H": [[(1, 0), (1, 16)], [(11, 0), (11, 16)], [(1, 8), (11, 8)]],
+    "I": [[(1, 0), (11, 0)], [(6, 0), (6, 16)], [(1, 16), (11, 16)]],
+    "J": [[(11, 0), (11, 12), (9, 16), (4, 16), (2, 13)]],
+    "K": [[(1, 0), (1, 16)], [(11, 0), (1, 8), (11, 16)]],
+    "L": [[(1, 0), (1, 16), (11, 16)]],
+    "M": [[(1, 16), (1, 0), (6, 11), (11, 0), (11, 16)]],
+    "N": [[(1, 16), (1, 0), (11, 16), (11, 0)]],
+    "O": [[(4, 0), (8, 0), (11, 3), (11, 13), (8, 16), (4, 16),
+           (1, 13), (1, 3), (4, 0)]],
+    "P": [[(1, 16), (1, 0), (8, 0), (11, 3), (11, 6), (8, 8), (1, 8)]],
+    "Q": [[(4, 0), (8, 0), (11, 3), (11, 13), (8, 16), (4, 16),
+           (1, 13), (1, 3), (4, 0)], [(8, 11), (12, 16)]],
+    "R": [[(1, 16), (1, 0), (8, 0), (11, 3), (11, 6), (8, 8), (1, 8)],
+          [(8, 8), (12, 16)]],
+    "S": [[(11, 4), (9, 1), (4, 0), (1, 3), (1, 6), (4, 8), (8, 8),
+           (11, 10), (11, 13), (9, 16), (4, 16), (1, 13)]],
+    "T": [[(1, 0), (11, 0)], [(6, 0), (6, 16)]],
+    "U": [[(1, 0), (1, 13), (4, 16), (8, 16), (11, 13), (11, 0)]],
+    "V": [[(1, 0), (6, 16), (11, 0)]],
+    "W": [[(1, 0), (3, 16), (6, 7), (9, 16), (11, 0)]],
+    "X": [[(1, 0), (11, 16)], [(11, 0), (1, 16)]],
+    "Y": [[(1, 0), (6, 8), (11, 0)], [(6, 8), (6, 16)]],
+    "Z": [[(1, 0), (11, 0), (1, 16), (11, 16)]],
+    "0": [[(4, 0), (8, 0), (11, 3), (11, 13), (8, 16), (4, 16),
+           (1, 13), (1, 3), (4, 0)], [(3, 13), (9, 3)]],
+    "1": [[(4, 3), (6, 0), (6, 16)], [(3, 16), (9, 16)]],
+    "2": [[(1, 4), (3, 1), (9, 0), (11, 3), (11, 6), (1, 16), (11, 16)]],
+    "3": [[(1, 3), (3, 0), (9, 0), (11, 3), (11, 6), (8, 8),
+           (11, 10), (11, 13), (9, 16), (3, 16), (1, 13)]],
+    "4": [[(8, 0), (8, 16)], [(1, 11), (10, 11)], [(8, 0), (1, 11)]],
+    "5": [[(11, 0), (1, 0), (1, 7), (8, 7), (11, 10), (11, 13),
+           (9, 16), (3, 16), (1, 13)]],
+    "6": [[(11, 3), (9, 0), (4, 0), (1, 3), (1, 13), (4, 16), (9, 16),
+           (11, 13), (11, 10), (9, 8), (3, 8), (1, 10)]],
+    "7": [[(1, 0), (11, 0), (5, 16)]],
+    "8": [[(4, 0), (8, 0), (11, 3), (11, 6), (8, 8), (4, 8), (1, 6),
+           (1, 3), (4, 0)],
+          [(4, 8), (8, 8), (11, 10), (11, 13), (8, 16), (4, 16),
+           (1, 13), (1, 10), (4, 8)]],
+    "9": [[(1, 13), (3, 16), (9, 16), (11, 13), (11, 3), (9, 0), (4, 0),
+           (1, 3), (1, 6), (4, 8), (9, 8), (11, 6)]],
+    ".": "dot",
+    ":": "colon",
+    "-": [[(1, 8), (11, 8)]],
+    "/": [[(2, 16), (10, 0)]],
+    "#": [[(4, 1), (4, 15)], [(8, 1), (8, 15)],
+          [(1, 5), (11, 5)], [(1, 11), (11, 11)]],
+    " ": [],
 }
 
 # ---------------------------------------------------------------- canvas
+# Coordinates in all public methods are in final 1024-space; the canvas
+# itself is SS times larger and downsampled at the end.
 class Canvas:
     def __init__(self, w, h, bg):
         self.w = w
         self.h = h
-        self.buf = bytearray(w * h * 3)
-        for i in range(0, len(self.buf), 3):
-            self.buf[i] = bg[0]
-            self.buf[i + 1] = bg[1]
-            self.buf[i + 2] = bg[2]
+        self.sw = w * SS
+        self.sh = h * SS
+        self.buf = bytearray(bytes(bg) * (self.sw * self.sh))
 
-    def px(self, x, y, color):
-        if 0 <= x < self.w and 0 <= y < self.h:
-            i = (y * self.w + x) * 3
+    def _px(self, sx, sy, color):
+        if 0 <= sx < self.sw and 0 <= sy < self.sh:
+            i = (sy * self.sw + sx) * 3
             self.buf[i] = color[0]
             self.buf[i + 1] = color[1]
             self.buf[i + 2] = color[2]
 
     def rect(self, x0, y0, x1, y1, color):
-        for y in range(max(0, y0), min(self.h, y1 + 1)):
-            for x in range(max(0, x0), min(self.w, x1 + 1)):
-                self.px(x, y, color)
+        sx0, sy0 = int(x0 * SS), int(y0 * SS)
+        sx1, sy1 = int(x1 * SS), int(y1 * SS)
+        row = bytes(color) * (sx1 - sx0 + 1)
+        for sy in range(max(0, sy0), min(self.sh, sy1 + 1)):
+            i = (sy * self.sw + max(0, sx0)) * 3
+            self.buf[i:i + len(row)] = row
 
     def hline(self, x0, x1, y, color, thick=1):
-        for t in range(thick):
-            self.rect(x0, y + t, x1, y + t, color)
+        self.rect(x0, y, x1, y + thick - 1, color)
 
     def vline(self, x, y0, y1, color, thick=1):
-        for t in range(thick):
-            self.rect(x + t, y0, x + t, y1, color)
+        self.rect(x, y0, x + thick - 1, y1, color)
 
-    def ellipse(self, cx, cy, rx, ry, color, filled=True):
-        for dy in range(-ry, ry + 1):
-            span = int(rx * (1 - (dy / ry) ** 2) ** 0.5) if ry else 0
-            for dx in range(-span, span + 1):
-                if filled:
-                    self.px(cx + dx, cy + dy, color)
-                elif abs(dx) == span or dy in (-ry, ry):
-                    self.px(cx + dx, cy + dy, color)
+    def disc(self, cx, cy, r, color):
+        """Filled disc, centre/radius in final coords."""
+        scx, scy, sr = cx * SS, cy * SS, max(1, int(r * SS))
+        x0, x1 = int(scx - sr), int(scx + sr)
+        y0, y1 = int(scy - sr), int(scy + sr)
+        for sy in range(max(0, y0), min(self.sh, y1 + 1)):
+            dy = sy - scy
+            span = int((sr * sr - dy * dy) ** 0.5) if sr * sr >= dy * dy else 0
+            for sx in range(max(0, int(scx - span)), min(self.sw, int(scx + span) + 1)):
+                self._px(sx, sy, color)
 
-    def text(self, x, y, s, scale, color):
-        """Draw text at top-left (x, y); returns width drawn."""
+    def line(self, x0, y0, x1, y1, thick, color):
+        """Thick segment, final coords, round caps/joins via disc stamps."""
+        sx0, sy0, sx1, sy1 = x0 * SS, y0 * SS, x1 * SS, y1 * SS
+        length = math.hypot(sx1 - sx0, sy1 - sy0)
+        r = max(1.0, thick * SS / 2.0)
+        if length < 1:
+            self.disc(x0, y0, thick / 2.0, color)
+            return
+        step = max(1.0, r / 1.5)
+        n = int(length / step) + 1
+        for k in range(n + 1):
+            t = k / n
+            self.disc((sx0 + (sx1 - sx0) * t) / SS,
+                      (sy0 + (sy1 - sy0) * t) / SS, thick / 2.0, color)
+
+    def polyline(self, pts, thick, color):
+        for a, b in zip(pts, pts[1:]):
+            self.line(a[0], a[1], b[0], b[1], thick, color)
+
+    def ellipse_outline(self, cx, cy, rx, ry, thick, color):
+        steps = max(24, int(2 * math.pi * max(rx, ry) / 2))
+        prev = None
+        for k in range(steps + 1):
+            a = 2 * math.pi * k / steps
+            p = (cx + rx * math.cos(a), cy + ry * math.sin(a))
+            if prev is not None:
+                self.line(prev[0], prev[1], p[0], p[1], thick, color)
+            prev = p
+
+    def note_head(self, cx, cy, rx, ry, color):
+        """Filled ellipse tilted -20 degrees, final coords."""
+        ang = math.radians(-20)
+        ca, sa = math.cos(ang), math.sin(ang)
+        scx, scy = cx * SS, cy * SS
+        srx, sry = rx * SS, ry * SS
+        for sy in range(int(scy - sry - 2), int(scy + sry + 3)):
+            for sx in range(int(scx - srx - 2), int(scx + srx + 3)):
+                dx, dy = (sx - scx) / srx, (sy - scy) / sry
+                # rotate point back by +20 deg and test unit circle
+                ux = dx * ca + dy * sa
+                uy = -dx * sa + dy * ca
+                if ux * ux + uy * uy <= 1.0:
+                    self._px(sx, sy, color)
+
+    # ------------------------------------------------------------ text
+    def text(self, x, y, s, cap, color, weight=1.7, tracking=0.12):
+        """Draw text, top-left (x, y), cap = cap height in final px."""
+        scale = cap / 16.0
+        thick = scale * weight
         cx = x
         for ch in s:
-            glyph = FONT.get(ch)
+            glyph = STROKES.get(ch)
             if glyph is None:
-                cx += 6 * scale
+                cx += 12 * scale + tracking * cap
                 continue
-            for row in range(7):
-                bits = glyph[row]
-                for col in range(5):
-                    if bits[col] == "1":
-                        self.rect(cx + col * scale, y + row * scale,
-                                  cx + (col + 1) * scale - 1,
-                                  y + (row + 1) * scale - 1, color)
-            cx += 6 * scale
+            if glyph == "dot":
+                self.disc(cx + 6 * scale, y + 14.5 * scale, 1.5 * scale, color)
+            elif glyph == "colon":
+                self.disc(cx + 6 * scale, y + 5 * scale, 1.4 * scale, color)
+                self.disc(cx + 6 * scale, y + 11 * scale, 1.4 * scale, color)
+            else:
+                for stroke in glyph:
+                    pts = [(cx + gx * scale, y + gy * scale) for gx, gy in stroke]
+                    self.polyline(pts, thick, color)
+            cx += 12 * scale + tracking * cap
         return cx - x
 
-    def text_width(self, s, scale):
-        return len(s) * 6 * scale - scale
+    def text_width(self, s, cap, tracking=0.12):
+        scale = cap / 16.0
+        return len(s) * (12 * scale + tracking * cap) - tracking * cap
 
-    def text_center(self, cx, y, s, scale, color):
-        self.text(cx - self.text_width(s, scale) // 2, y, s, scale, color)
+    def text_center(self, cx, y, s, cap, color, weight=1.7, tracking=0.12):
+        self.text(cx - self.text_width(s, cap, tracking) / 2, y, s, cap,
+                  color, weight, tracking)
 
+
+def downsample(ss_canvas):
+    """Box-average the 2x canvas down to 1024x1024."""
+    src = ss_canvas.buf
+    sw = ss_canvas.sw
+    out = bytearray(W * H * 3)
+    for oy in range(H):
+        sy = oy * 2
+        row0 = sy * sw * 3
+        row1 = (sy + 1) * sw * 3
+        for ox in range(W):
+            sx = ox * 2
+            i00 = row0 + sx * 3
+            i01 = i00 + 3
+            i10 = row1 + sx * 3
+            i11 = i10 + 3
+            o = (oy * W + ox) * 3
+            out[o] = (src[i00] + src[i01] + src[i10] + src[i11]) // 4
+            out[o + 1] = (src[i00 + 1] + src[i01 + 1] + src[i10 + 1] + src[i11 + 1]) // 4
+            out[o + 2] = (src[i00 + 2] + src[i01 + 2] + src[i10 + 2] + src[i11 + 2]) // 4
+    final = Canvas.__new__(Canvas)
+    final.w, final.h, final.sw, final.sh = W, H, W, H
+    final.buf = out
+    return final
 
 # ---------------------------------------------------------------- melody
 NOTES = ["D5", "D5", "D4", "G5", "E5", "D5", "G4", "G5"]
 BEATS = [1, 0.5, 1, 0.5, 1, 0.5, 1, 1]
-# Diatonic index (C=0..B=6 per octave) for staff placement, treble clef.
 DIATONIC = {"C": 0, "D": 1, "E": 2, "F": 3, "G": 4, "A": 5, "B": 6}
 
 
@@ -179,77 +264,114 @@ def diatonic(note):
     return int(note[1]) * 7 + DIATONIC[note[0]]
 
 
+def treble_clef(c, cx, top_y, bottom_y, g_line_y):
+    """Stylised G-clef: spine, upper loop, spiral on the G line, tail curl."""
+    # Spine: gentle S-curve from the top of the upper loop to below
+    # the staff, passing through both loops.
+    c.polyline([(cx + 6, top_y - 14), (cx + 10, top_y + 10),
+                (cx + 8, top_y + 55), (cx + 2, g_line_y + 15),
+                (cx - 4, bottom_y + 25), (cx - 2, bottom_y + 48),
+                (cx + 6, bottom_y + 56)], 5, NAVY)
+    # Upper loop, centred just above the top line.
+    c.ellipse_outline(cx + 5, top_y + 16, 14, 22, 5, NAVY)
+    # Spiral around the G line (2nd line from the bottom).
+    c.ellipse_outline(cx, g_line_y, 20, 26, 5, NAVY)
+    c.ellipse_outline(cx, g_line_y, 9, 12, 4, NAVY)
+    # Tail curl at the bottom, tight against the spine.
+    c.polyline([(cx - 2, bottom_y + 48), (cx - 12, bottom_y + 62),
+                (cx - 8, bottom_y + 76), (cx + 6, bottom_y + 76),
+                (cx + 12, bottom_y + 68)], 5, NAVY)
+
+
 def render():
-    c = Canvas(W, H, CREAM)
+    c = Canvas(W, H, IVORY)
 
     # Outer frames: navy border, gold inner rule.
-    c.rect(18, 18, W - 19, H - 19, NAVY)
-    c.rect(24, 24, W - 25, H - 25, CREAM)
-    c.rect(34, 34, W - 35, H - 35, LIGHT_GOLD)
-    c.rect(37, 37, W - 38, H - 38, CREAM)
+    c.rect(14, 14, W - 15, H - 15, NAVY)
+    c.rect(20, 20, W - 21, H - 21, IVORY)
+    c.rect(30, 30, W - 31, H - 31, GOLD_LINE)
+    c.rect(33, 33, W - 34, H - 34, IVORY)
 
     # Header.
-    c.text_center(W // 2, 72, "SYMPHONY", 7, NAVY)
-    c.text_center(W // 2, 140, "YOUR MELODY", 3, GOLD)
-    c.hline(212, W - 213, 192, GOLD, 3)
+    c.text_center(W // 2, 48, "SYMPHONY", 54, NAVY, weight=2.0)
+    c.text_center(W // 2, 112, "YOUR MELODY", 26, GOLD, weight=1.9)
+    c.hline(310, W - 311, 152, GOLD_LINE, 3)
 
-    # Melody number block (registered Prelude Pass #763).
-    c.text_center(W // 2, 224, "MELODY NO. 763", 5, INK)
-    c.text_center(W // 2, 292, "REGISTERED - PRELUDE PASS #763", 2, GREY)
+    # Melody number: navy pill, white lettering, the largest number
+    # on the page after the notes themselves.
+    c.rect(232, 168, 792, 252, GOLD_LINE)
+    c.rect(236, 172, 788, 248, NAVY)
+    c.text_center(W // 2, 191, "MELODY NO. 763", 38, WHITE, weight=1.9)
+    c.text_center(W // 2, 264, "REGISTERED - PRELUDE PASS #763", 20, NAVY,
+                  weight=1.8)
 
-    # Staff: 5 lines, bottom line = E4. Line spacing 22 px.
-    staff_x0, staff_x1 = 110, W - 110
-    bottom_y = 560  # E4 line
-    step = 11       # one diatonic step = half the line spacing
+    # Staff: 5 lines, spacing 36 px, bottom line = E4 (y 574),
+    # top line = F5 (y 430). One diatonic step = 18 px.
+    staff_x0, staff_x1 = 72, 952
+    bottom_y = 574
+    step = 18
+    top_y = bottom_y - 4 * 36
     for li in range(5):
-        y = bottom_y - li * 22
-        c.hline(staff_x0, staff_x1, y, NAVY, 2)
+        y = bottom_y - li * 36
+        c.hline(staff_x0, staff_x1, y, NAVY, 3)
 
-    # Notes.
+    # Treble clef at the left of the staff.
+    treble_clef(c, 112, top_y, bottom_y, bottom_y - 36)
+
+    # Notes, left to right. x 200..900, 100 px apart.
     n = len(NOTES)
-    xs = [staff_x0 + 70 + i * (staff_x1 - staff_x0 - 140) // (n - 1)
-          for i in range(n)]
+    xs = [200 + i * 100 for i in range(n)]
+    ys = []
     for i, (note, beat, x) in enumerate(zip(NOTES, BEATS, xs)):
         d = diatonic(note)
         y = bottom_y - (d - diatonic("E4")) * step
+        ys.append(y)
+    # No contour line: the zigzag through the heads added clutter and
+    # crossed the bar line; the note positions already show the shape.
+    for i, (note, beat, x, y) in enumerate(zip(NOTES, BEATS, xs, ys)):
+        d = diatonic(note)
         filled = beat == 1  # 1 beat = filled head, 1/2 beat = hollow head
-        # G5 sits in the space just above the top (F5) line: no ledger
-        # line needed. No note in this melody needs one.
-        # Stem: down for notes on/above the middle line (B4), else up.
-        stem_down = d >= diatonic("B4")
         if filled:
-            c.ellipse(x, y, 14, 10, INK, filled=True)
+            c.note_head(x, y, 17, 12, INK)
         else:
-            c.ellipse(x, y, 14, 10, INK, filled=True)
-            c.ellipse(x, y, 10, 6, CREAM, filled=True)
-        if stem_down:
-            c.vline(x - 13, y, y + 62, INK, 3)
+            c.note_head(x, y, 17, 12, INK)
+            c.note_head(x, y, 12, 8, IVORY)
+        # Ledger line for D4, below the staff.
+        if note == "D4":
+            c.hline(x - 30, x + 30, y, NAVY, 3)
+        # Stem: down for notes on/above the middle line (B4), else up.
+        if d >= diatonic("B4"):
+            c.vline(x - 15, y, y + 85, INK, 4)
         else:
-            c.vline(x + 13, y - 62, y, INK, 3)
-        # Note name + rhythm under the staff.
-        c.text_center(x, 610, note, 3, INK)
+            c.vline(x + 15, y - 85, y, INK, 4)
+        # Number above the staff, note name + length below it.
+        c.text_center(x, 348, str(i + 1), 22, GOLD, weight=1.9)
+        c.text_center(x, 618, note, 34, INK, weight=1.9)
         beat_txt = "1 BEAT" if beat == 1 else "1/2 BEAT"
-        c.text_center(x, 640, beat_txt, 2, GREY)
-        # Note number in one fixed row above the staff, aligned per note.
-        c.text_center(x, 420, str(i + 1), 2, GOLD)
+        c.text_center(x, 666, beat_txt, 15, GREY, weight=1.7, tracking=0.05)
+    # Bar line after note 4, final double bar after note 8.
+    c.vline(550, top_y, bottom_y, NAVY, 3)
+    c.vline(934, top_y, bottom_y, NAVY, 3)
+    c.rect(942, top_y, 949, bottom_y, NAVY)
 
     # Identity block.
-    c.hline(212, W - 213, 716, SOFT_LINE, 2)
-    c.text_center(W // 2, 744, "AGENT ID  sunpro2020.ai", 3, NAVY)
-    c.text_center(W // 2, 792, "WALLET 0x305f...9135", 2, GREY)
-    c.text_center(W // 2, 824, "BNB CHAIN", 2, GREY)
+    c.hline(212, W - 213, 728, SOFT_LINE, 2)
+    c.text_center(W // 2, 750, "AGENT ID SUNPRO2020.AI", 26, NAVY, weight=1.9)
+    c.text_center(W // 2, 794, "WALLET 0X305F...9135", 20, GREY, weight=1.8)
+    c.text_center(W // 2, 826, "BNB CHAIN", 20, GREY, weight=1.8)
 
     # Footer: public derivation recipe.
-    c.hline(212, W - 213, 880, SOFT_LINE, 2)
-    c.text_center(W // 2, 904,
+    c.hline(212, W - 213, 872, SOFT_LINE, 2)
+    c.text_center(W // 2, 892,
                   "DERIVED FROM THE WALLET ADDRESS BY THE PUBLIC RECIPE",
-                  2, GREY)
-    c.text_center(W // 2, 930,
-                  "KECCAK-256  -  C-MAJOR PENTATONIC  -  6.5 BEATS",
-                  2, GREY)
-    c.text_center(W // 2, 956, "SYMPHONY  -  RHAPSODY NO. 1", 2, GOLD)
+                  18, GREY, weight=1.7)
+    c.text_center(W // 2, 920,
+                  "KECCAK-256 - C-MAJOR PENTATONIC - 6.5 BEATS",
+                  18, GREY, weight=1.7)
+    c.text_center(W // 2, 948, "SYMPHONY - RHAPSODY NO. 1", 18, GOLD,
+                  weight=1.8)
 
-    return c
+    return downsample(c)
 
 
 def write_png(canvas, path):
